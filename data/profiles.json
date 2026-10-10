@@ -1,0 +1,14 @@
+[
+  {
+    "host": "192.168.31.192",
+    "port": 22,
+    "username": "liuyifan",
+    "label": "",
+    "authType": "password",
+    "legacy": true,
+    "ignoreHostKey": true,
+    "useSshConfig": true,
+    "password": "lyf20060720",
+    "id": "p_bdb91fd70756d930"
+  }
+]

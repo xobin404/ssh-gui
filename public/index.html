@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SSH GUI</title>
+<link rel="stylesheet" href="/vendor/xterm.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">⬡ SSH</div>
+  <div class="tabs" id="tabs"></div>
+  <button class="btn icon" id="newSessionBtn" title="新建连接">+</button>
+  <div class="spacer"></div>
+  <div class="conn-state" id="connState"><i></i><span>后端未连接</span></div>
+</header>
+
+<div class="body">
+  <aside class="rail">
+    <div class="rail-head">
+      <span>连接</span>
+      <button class="mini" id="addProfileBtn">+</button>
+    </div>
+    <div class="profile-list" id="profileList"></div>
+  </aside>
+
+  <main class="main">
+    <nav class="views" id="viewNav">
+      <button data-view="terminal" class="active">终端</button>
+      <button data-view="files">文件</button>
+      <button data-view="commands">命令</button>
+      <button data-view="monitor">监控</button>
+      <button data-view="screen">屏幕</button>
+      <button data-view="forward">转发</button>
+      <div class="spacer"></div>
+      <span class="hint" id="viewHint"></span>
+    </nav>
+
+    <!-- 终端 -->
+    <section class="view active" id="view-terminal">
+      <div class="term-wrap" id="termWrap">
+        <div class="empty" id="termEmpty">
+          <div class="empty-icon">⬡</div>
+          <p>还没有活动会话</p>
+          <button class="btn primary" id="termEmptyBtn">新建 SSH 连接</button>
+        </div>
+      </div>
+      <div class="term-bar">
+        <span class="tag" id="termTarget">—</span>
+        <button class="mini" data-term="ctrl-c">Ctrl-C</button>
+        <button class="mini" data-term="ctrl-d">Ctrl-D</button>
+        <button class="mini" data-term="ctrl-z">Ctrl-Z</button>
+        <button class="mini" data-term="clear">clear</button>
+        <div class="spacer"></div>
+        <button class="mini" id="reconnectBtn">重连</button>
+        <button class="mini danger" id="disconnectBtn">断开</button>
+      </div>
+    </section>
+
+    <!-- 文件 -->
+    <section class="view" id="view-files">
+      <div class="toolbar">
+        <button class="mini" id="fsUp">↑ 上级</button>
+        <button class="mini" id="fsHome">⌂ 家目录</button>
+        <button class="mini" id="fsRoot">/ 根</button>
+        <input id="fsPath" class="path-input" placeholder="/home/user" spellcheck="false">
+        <button class="mini" id="fsGo">转到</button>
+        <button class="mini" id="fsRefresh">刷新</button>
+        <div class="spacer"></div>
+        <button class="mini" id="fsNewFile">+ 文件</button>
+        <button class="mini" id="fsMkdir">+ 目录</button>
+        <button class="mini" id="fsUpload">↑ 上传</button>
+        <input type="file" id="fsFileInput" multiple hidden>
+      </div>
+      <div class="toolbar search-bar">
+        <span class="search-ico">🔍</span>
+        <input id="fsSearch" class="path-input mono" placeholder="高级搜索：模糊匹配 + 忽略大小写（例：ptrain 可命中 python_train.py）" spellcheck="false">
+        <select id="fsSearchDepth" class="sel tiny-sel" title="最大递归深度">
+          <option value="3">深度 3</option>
+          <option value="6" selected>深度 6</option>
+          <option value="10">深度 10</option>
+          <option value="20">深度 20</option>
+        </select>
+        <label class="chk"><input type="checkbox" id="fsSearchFiles" checked> 文件</label>
+        <label class="chk"><input type="checkbox" id="fsSearchDirs" checked> 目录</label>
+        <label class="chk" title="默认忽略大小写"><input type="checkbox" id="fsSearchCase"> 区分大小写</label>
+        <label class="chk" title="勾选后会进入 .git / node_modules 等目录"><input type="checkbox" id="fsSearchVcs"> 含隐藏依赖目录</label>
+        <button class="mini primary" id="fsSearchBtn">搜索</button>
+        <button class="mini" id="fsSearchClear">清除</button>
+      </div>
+      <div class="fs-search-info" id="fsSearchInfo" hidden></div>
+      <div class="fs-list" id="fsList"></div>
+    </section>
+
+    <!-- 命令 -->
+    <section class="view" id="view-commands">
+      <div class="toolbar">
+        <input id="cmdSearch" class="path-input" placeholder="搜索命令…（say / open / osascript / docker …）" spellcheck="false">
+        <div class="spacer"></div>
+        <label class="chk"><input type="checkbox" id="cmdAutoDetect" checked> 按远端系统适配</label>
+        <button class="mini" id="cmdNew">+ 新建命令</button>
+        <button class="mini" id="cmdExport">导出</button>
+        <button class="mini" id="cmdImport">导入</button>
+        <input type="file" id="cmdImportFile" accept=".json,application/json" hidden>
+      </div>
+      <div class="cmd-body">
+        <div class="cmd-cats" id="cmdCats"></div>
+        <div class="cmd-main">
+          <div class="cmd-run">
+            <span class="preview-tag" id="cmdPreviewTag" hidden>预览</span>
+            <input id="cmdInput" class="path-input mono" placeholder="点上方命令卡片只会填入这里预览；确认后再点「终端执行」或「取值」" spellcheck="false">
+            <button class="mini" id="cmdSend">▶ 终端执行</button>
+            <button class="mini primary" id="cmdExec">⚡ 取值</button>
+          </div>
+          <div class="cmd-chips" id="cmdChips"></div>
+          <pre class="cmd-out" id="cmdOut">点命令卡片只会把它填到上面的输入框（预览，不执行）。确认后点「终端执行」或「取值」。</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- 监控 -->
+    <section class="view" id="view-monitor">
+      <div class="toolbar">
+        <button class="mini" id="monRefresh">刷新</button>
+        <label class="chk"><input type="checkbox" id="monAuto" checked> 每 3 秒自动刷新</label>
+        <div class="spacer"></div>
+        <span class="hint" id="monOs">—</span>
+      </div>
+      <div class="cards" id="monCards"></div>
+      <div class="panel">
+        <div class="panel-head">进程 Top</div>
+        <pre class="cmd-out tall" id="monProc">—</pre>
+      </div>
+    </section>
+
+    <!-- 屏幕（远端实时截屏） -->
+    <section class="view" id="view-screen">
+      <div class="toolbar">
+        <button class="mini primary" id="scrToggle">▶ 开始</button>
+        <select id="scrInterval" class="sel tiny-sel" title="帧间隔">
+          <option value="3000">3 秒/帧</option>
+          <option value="2000">2 秒/帧</option>
+          <option value="1000" selected>1 秒/帧</option>
+          <option value="500">0.5 秒/帧</option>
+        </select>
+        <select id="scrScale" class="sel tiny-sel" title="缩放宽度">
+          <option value="800">宽 800</option>
+          <option value="1280" selected>宽 1280</option>
+          <option value="1920">宽 1920</option>
+          <option value="2560">宽 2560</option>
+        </select>
+        <select id="scrQuality" class="sel tiny-sel" title="画质">
+          <option value="40">低画质</option>
+          <option value="60" selected>中画质</option>
+          <option value="85">高画质</option>
+        </select>
+        <button class="mini" id="scrProbe">重新探测</button>
+        <div class="spacer"></div>
+        <span class="hint" id="scrInfo">—</span>
+      </div>
+      <div class="screen-stage" id="scrStage">
+        <div class="fs-empty" id="scrEmpty">切到本页会自动探测远端截屏能力</div>
+        <img id="scrImg" alt="远端屏幕" hidden>
+      </div>
+      <div class="term-bar">
+        <span class="tag" id="scrStat">未开始</span>
+        <div class="spacer"></div>
+        <button class="mini" id="scrSave">保存当前帧</button>
+        <button class="mini" id="scrFull">全屏查看</button>
+      </div>
+    </section>
+
+    <!-- 转发 -->
+    <section class="view" id="view-forward">
+      <div class="toolbar">
+        <select id="fwdMode" class="sel">
+          <option value="local">本地转发 (-L)</option>
+          <option value="socks5">动态 SOCKS5 (-D)</option>
+        </select>
+        <input id="fwdSrcPort" class="path-input tiny" placeholder="本地端口" value="8080">
+        <span class="arrow" id="fwdArrow">→</span>
+        <input id="fwdDstHost" class="path-input" placeholder="目标主机 127.0.0.1" value="127.0.0.1">
+        <input id="fwdDstPort" class="path-input tiny" placeholder="目标端口" value="80">
+        <button class="mini primary" id="fwdStart">启动</button>
+        <div class="spacer"></div>
+        <button class="mini" id="fwdRefresh">刷新</button>
+      </div>
+      <div class="fs-list" id="fwdList"></div>
+    </section>
+  </main>
+</div>
+
+<!-- 连接弹窗 -->
+<div class="overlay" id="connModal">
+  <div class="modal">
+    <h3 id="connTitle">新建 SSH 连接</h3>
+    <label id="rowSshHost">从 ~/.ssh/config 选择主机（可选）
+      <select id="fSshHost"><option value="">— 不使用 —</option></select>
+    </label>
+    <div class="grid2">
+      <label>主机 <input id="fHost" placeholder="IP / 域名 / ssh config 别名" spellcheck="false"></label>
+      <label>端口 <input id="fPort" placeholder="留空=22" spellcheck="false"></label>
+      <label>用户名 <input id="fUser" placeholder="留空=config / root" spellcheck="false"></label>
+      <label>名称 <input id="fLabel" placeholder="我的服务器" spellcheck="false"></label>
+    </div>
+    <label>认证方式
+      <select id="fAuth">
+        <option value="auto">自动（推荐：agent → 默认私钥 → 密码）</option>
+        <option value="password">仅密码</option>
+        <option value="key">指定私钥</option>
+        <option value="agent">仅 SSH Agent</option>
+      </select>
+    </label>
+    <label id="rowPassword">密码 <input id="fPassword" type="password" placeholder="留空则交互式询问"></label>
+    <label id="rowKeyPath">私钥文件路径 <input id="fKeyPath" placeholder="~/.ssh/id_ed25519" spellcheck="false"></label>
+    <label id="rowKeyText">或粘贴私钥内容 <textarea id="fKeyText" rows="4" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" spellcheck="false"></textarea></label>
+    <label id="rowPassphrase">私钥口令 <input id="fPassphrase" type="password"></label>
+    <div class="row-opts">
+      <label class="chk"><input type="checkbox" id="fUseSshConfig" checked> 使用 ~/.ssh/config</label>
+      <label class="chk"><input type="checkbox" id="fSave" checked> 保存为配置</label>
+      <label class="chk"><input type="checkbox" id="fSaveSecret"> 同时保存密码/口令</label>
+      <label class="chk"><input type="checkbox" id="fLegacy"> 兼容旧算法</label>
+      <label class="chk"><input type="checkbox" id="fIgnoreHostKey"> 忽略主机密钥校验</label>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" id="connCancel">取消</button>
+      <button class="btn primary" id="connOk">连接</button>
+    </div>
+  </div>
+</div>
+
+<!-- 自定义命令弹窗 -->
+<div class="overlay" id="cmdModal">
+  <div class="modal">
+    <h3 id="cmdModalTitle">新建自定义命令</h3>
+    <label>命令内容
+      <input id="cmCmd" class="mono" placeholder="例如：nvidia-smi" spellcheck="false">
+    </label>
+    <label>中文说明
+      <input id="cmDesc" placeholder="例如：查看 GPU 使用情况" spellcheck="false">
+    </label>
+    <div class="grid2">
+      <label>分类
+        <input id="cmCat" placeholder="自定义" list="cmCatList" spellcheck="false">
+      </label>
+      <label>执行方式
+        <select id="cmMode">
+          <option value="terminal">终端执行（交互 / 流式输出）</option>
+          <option value="exec">取值（返回 stdout 与退出码）</option>
+        </select>
+      </label>
+    </div>
+    <datalist id="cmCatList"></datalist>
+    <label>适用系统
+      <select id="cmOs">
+        <option value="any">通用</option>
+        <option value="darwin">仅 macOS</option>
+        <option value="linux">仅 Linux</option>
+      </select>
+    </label>
+    <div class="row-opts">
+      <label class="chk"><input type="checkbox" id="cmDanger"> 标记为危险（执行前二次确认）</label>
+    </div>
+    <div class="modal-actions">
+      <span class="hint" id="cmHint"></span>
+      <div class="spacer"></div>
+      <button class="btn" id="cmCancel">取消</button>
+      <button class="btn primary" id="cmSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 编辑文件弹窗 -->
+<div class="overlay" id="editModal">
+  <div class="modal wide">
+    <h3 id="editTitle">编辑文件</h3>
+    <textarea id="editArea" spellcheck="false"></textarea>
+    <div class="modal-actions">
+      <span class="hint" id="editHint"></span>
+      <div class="spacer"></div>
+      <button class="btn" id="editCancel">取消</button>
+      <button class="btn primary" id="editSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<!-- 全局错误面板：任何脚本错误都直接显示在页面上，而不是白屏 -->
+<div id="fatal" style="display:none;position:fixed;left:0;right:0;bottom:0;max-height:46vh;overflow:auto;
+  z-index:200;background:#2a1418;border-top:2px solid #f7768e;color:#ffd7de;padding:12px 16px;
+  font-family:'Cascadia Mono',Consolas,monospace;font-size:12px;line-height:1.6;white-space:pre-wrap">
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
+    <b style="color:#f7768e">⚠ 页面脚本出错</b>
+    <span style="color:#a58b93;font-size:11px">把下面的内容整段复制反馈即可定位问题</span>
+    <span style="flex:1"></span>
+    <button onclick="document.getElementById('fatal').style.display='none'"
+      style="background:#3a1c22;border:1px solid #5a3a4a;color:#ffd7de;border-radius:5px;padding:2px 10px;cursor:pointer">关闭</button>
+  </div>
+  <div id="fatalBody"></div>
+</div>
+<script>
+(function () {
+  var box = document.getElementById('fatal');
+  var body = document.getElementById('fatalBody');
+  var seen = 0;
+  function show(title, detail) {
+    if (!box || !body) return;
+    if (seen++ > 12) return;
+    box.style.display = 'block';
+    var line = document.createElement('div');
+    line.style.marginBottom = '6px';
+    line.textContent = '[' + title + '] ' + detail;
+    body.appendChild(line);
+    console.error(title, detail);
+  }
+  window.addEventListener('error', function (e) {
+    if (e && e.target && e.target.tagName === 'SCRIPT') {
+      show('脚本加载失败', (e.target.src || '') + '（文件缺失或语法错误）');
+      return;
+    }
+    var where = e && e.filename ? e.filename.split('/').pop() + ':' + e.lineno + ':' + e.colno : '';
+    show('运行错误', (e && e.message ? e.message : String(e)) + '  @ ' + where);
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e && e.reason;
+    show('未处理的 Promise 异常', (r && r.message) ? r.message : String(r));
+  });
+  // 供自检按钮调用
+  window.__sshGuiFatal = show;
+})();
+</script>
+
+<script src="/vendor/xterm.js"></script>
+<script src="/vendor/addon-fit.js"></script>
+<script src="/vendor/addon-web-links.js"></script>
+<script src="/app.js" onerror="window.__sshGuiFatal&&window.__sshGuiFatal('app.js 加载失败','/app.js 无法加载或存在语法错误')"></script>
+</body>
+</html>
